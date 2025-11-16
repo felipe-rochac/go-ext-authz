@@ -1,0 +1,54 @@
+version: "3.9"
+
+services:
+  envoy:
+    image: envoyproxy/envoy:v1.31-latest
+    depends_on:
+      - app
+      - ext-authz
+    volumes:
+      - ./envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro
+      - ./certs:/etc/tls:ro
+    ports:
+      - "8080:8080" # public HTTP
+      - "9901:9901" # Envoy admin
+    command: ["-c", "/etc/envoy/envoy.yaml"]
+
+
+  app:
+    build:
+      context: ./services/app
+    environment:
+      - PORT=9000
+    expose:
+      - "9000"
+
+
+  token-svc:
+    build:
+      context: ./services/token-svc
+    environment:
+      - PORT=8000
+      - ROTATE_HOURS=0 # set >0 to enable auto-provision of a next key
+    ports:
+      - "8000:8000"
+    expose:
+      - "8000"
+
+
+  ext-authz:
+    build:
+      context: ./services/ext-authz-svc
+    depends_on:
+      - token-svc
+    environment:
+      - JWKS_URL=http://token-svc:8000/.well-known/jwks.json
+      - EXPECTED_AUD=demo-aud
+      - TLS_CERT=/etc/tls/edge.pem
+      - TLS_KEY=/etc/tls/edge.key
+      - TLS_CA=/etc/tls/ca.pem
+      - PORT=50051
+    volumes:
+    - ./certs:/etc/tls:ro
+    expose:
+      - "50051"
